@@ -114,6 +114,19 @@ serviceAccount:
 # a UID from its allowed range automatically.
 openshift:
   enabled: false
+# Set to true to run in namespaces that enforce the "restricted" Pod Security Standard
+# (pod-security.kubernetes.io/enforce: restricted).
+# Applies to the runner, the ECR Registry Helper and the ingestion pods.
+# Cannot be combined with `openshift.enabled`.
+# With `installArgoWorkflows` or your own Argo Workflows, Argo needs extra values: see the README.
+restrictedPodSecurity:
+  enabled: false
+  # UID for the ingestion pods. Must be a non-root user that the ingestion image can run as
+  ingestionRunAsUser: 1000
+# Pod and container security contexts for the runner. Ignored when `openshift.enabled` is true.
+# With `restrictedPodSecurity.enabled`, these are merged over the restricted defaults.
+podSecurityContext: {}
+securityContext: {}
 podDisruptionBudget:
   enabled: false
   # Optionally add annotations to the PodDisruptionBudget resource
@@ -186,6 +199,10 @@ ecrRegistryHelper:
     create: true
     name: "omd-pull-secret-refresh"
     annotations: {}
+  # Pod and container security contexts for the ECR Registry Helper.
+  # With `restrictedPodSecurity.enabled`, these are merged over the restricted defaults.
+  podSecurityContext: {}
+  securityContext: {}
   # Resources configuration for the ECR Registry Helper CronJob
   resources:
     limits:
