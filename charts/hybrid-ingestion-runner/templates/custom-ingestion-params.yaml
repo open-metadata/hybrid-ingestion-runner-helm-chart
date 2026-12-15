@@ -1,4 +1,15 @@
-{{- if ((.Values.config.ingestionPods).customConfig).enabled }}
+{{- if include "hybrid-ingestion-runner.customConfigEnabled" . }}
+{{- $customConfig := (.Values.config.ingestionPods).customConfig | default dict }}
+{{- $containerParams := dict }}
+{{- $workflowParams := dict }}
+{{- if and (.Values.restrictedPodSecurity).enabled (include "hybrid-ingestion-runner.useArgo" .) }}
+{{- $_ := set $containerParams "securityContext" (include "hybrid-ingestion-runner.restrictedContainerSecurityContext" . | fromYaml) }}
+{{- $_ := set $workflowParams "securityContext" (include "hybrid-ingestion-runner.restrictedPodSecurityContext" (.Values.restrictedPodSecurity).ingestionRunAsUser | fromYaml) }}
+{{- end }}
+{{- if $customConfig.enabled }}
+{{- $containerParams = mergeOverwrite $containerParams (deepCopy ($customConfig.containerParams | default dict)) }}
+{{- $workflowParams = mergeOverwrite $workflowParams (deepCopy ($customConfig.workflowParams | default dict)) }}
+{{- end }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -8,7 +19,7 @@ metadata:
     {{- include "hybrid-ingestion-runner.labels" . | nindent 4 }}
 data:
   container-params.yaml: |
-    {{- toYaml (((.Values.config.ingestionPods).customConfig).containerParams | default dict) | nindent 4 }}
+    {{- toYaml $containerParams | nindent 4 }}
   workflow-params.yaml: |
-    {{- toYaml (((.Values.config.ingestionPods).customConfig).workflowParams | default dict) | nindent 4 }}
+    {{- toYaml $workflowParams | nindent 4 }}
 {{- end }}

@@ -1,3 +1,6 @@
+{{- if and .Values.openshift.enabled (.Values.restrictedPodSecurity).enabled }}
+{{- fail "openshift.enabled and restrictedPodSecurity.enabled cannot both be true: OpenShift assigns its own UIDs and rejects the fixed ones that restrictedPodSecurity sets" }}
+{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -34,23 +37,11 @@ spec:
       {{- end }}
       serviceAccountName: {{ include "hybrid-ingestion-runner.serviceAccountName" . }}
       securityContext:
-        {{- if .Values.openshift.enabled }}
-        runAsNonRoot: true
-        {{- else }}
-        {{- toYaml .Values.podSecurityContext | nindent 8 }}
-        {{- end }}
+        {{- include "hybrid-ingestion-runner.podSecurityContext" . | nindent 8 }}
       containers:
         - name: {{ .Chart.Name }}
           securityContext:
-            {{- if .Values.openshift.enabled }}
-            allowPrivilegeEscalation: false
-            capabilities:
-              drop:
-                - ALL
-            runAsNonRoot: true
-            {{- else }}
-            {{- toYaml .Values.securityContext | nindent 12 }}
-            {{- end }}
+            {{- include "hybrid-ingestion-runner.securityContext" . | nindent 12 }}
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           ports:
@@ -66,6 +57,12 @@ spec:
             {{- if and (not .Values.installArgoWorkflows) (eq .Values.config.argoWorkflows.endpoint "") }}
             - name: EXECUTOR_TYPE
               value: simpleK8s
+            {{- if (.Values.restrictedPodSecurity).enabled }}
+            - name: INGESTION_SECURITY_CONTEXT_ENABLED
+              value: "true"
+            - name: INGESTION_RUN_AS_USER
+              value: "{{ int64 (.Values.restrictedPodSecurity).ingestionRunAsUser }}"
+            {{- end }}
             {{- end }}
             {{- if or .Values.installArgoWorkflows (ne .Values.config.argoWorkflows.endpoint "") }}
             - name: ARGO_PIPELINE_TYPE_CONFIGS
@@ -111,7 +108,7 @@ spec:
             - name: INGESTION_DISABLE_VERSION_VALIDATION
               value: "{{ .disableVersionValidation }}"
             {{- end }}
-            {{- if (.customConfig).enabled }}
+            {{- if include "hybrid-ingestion-runner.customConfigEnabled" $ }}
             - name: ARGO_INGESTION_CONTAINER_SPEC_FILE_PATH
               value: "/custom-config/container-params.yaml"
             - name: ARGO_INGESTION_WORKFLOW_SPEC_FILE_PATH
@@ -207,21 +204,21 @@ spec:
             {{- toYaml .Values.readinessProbe | nindent 12 }}
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
-          {{- if or .Values.volumeMounts (((.Values.config).ingestionPods).customConfig).enabled }}
+          {{- if or .Values.volumeMounts (include "hybrid-ingestion-runner.customConfigEnabled" .) }}
           volumeMounts:
           {{- end }}
-            {{- if (((.Values.config).ingestionPods).customConfig).enabled }}
-              - name: ingestion-config
-                mountPath: /custom-config
-                readOnly: true
+            {{- if include "hybrid-ingestion-runner.customConfigEnabled" . }}
+            - name: ingestion-config
+              mountPath: /custom-config
+              readOnly: true
             {{- end }}
             {{- with .Values.volumeMounts }}
               {{- toYaml . | nindent 12 }}
             {{- end }}
-      {{- if or .Values.volumes (((.Values.config).ingestionPods).customConfig).enabled }}
+      {{- if or .Values.volumes (include "hybrid-ingestion-runner.customConfigEnabled" .) }}
       volumes:
       {{- end }}
-      {{- if (((.Values.config).ingestionPods).customConfig).enabled }}
+      {{- if include "hybrid-ingestion-runner.customConfigEnabled" . }}
         - name: ingestion-config
           configMap:
             name: {{ include "hybrid-ingestion-runner.fullname" . }}-ingestion-config

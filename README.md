@@ -11,6 +11,7 @@ Helm chart for deploying the Hybrid Ingestion Runner.
 - ECR Registry Helper for AWS authentication
 - Optional Argo Workflows integration
 - OpenShift / ROSA support
+- Support for the `restricted` Pod Security Standard
 
 ## Installing on OpenShift / ROSA
 
@@ -108,6 +109,48 @@ securityContext:
 ### ECR Registry Helper on OpenShift
 
 The built-in `ecrRegistryHelper` CronJob uses the `heyvaldemar/aws-kubectl` image which requires root and is blocked by OpenShift SCCs. It is disabled in `rosa-values.yaml`. Refresh the `omd-registry-credentials` secret manually using the command in step 3, or schedule it externally.
+
+## Restricted Pod Security Standard
+
+To install in a namespace that enforces the [`restricted`](https://kubernetes.io/docs/concepts/security/pod-security-standards/#restricted) Pod Security Standard, set:
+
+```yaml
+restrictedPodSecurity:
+  enabled: true
+```
+
+This sets `runAsNonRoot`, `runAsUser`, `seccompProfile: RuntimeDefault`, `allowPrivilegeEscalation: false` and `capabilities.drop: [ALL]` on:
+
+| Pods | User | Override with |
+|---|---|---|
+| Runner | `1000` | `podSecurityContext`, `securityContext` |
+| ECR Registry Helper | `10001` | `ecrRegistryHelper.podSecurityContext`, `ecrRegistryHelper.securityContext` |
+| Ingestion pods | `1000` | `restrictedPodSecurity.ingestionRunAsUser` |
+
+The default executor needs runner image 1.11.4 or later. The option cannot be combined with `openshift.enabled`. The chart does not label the namespace.
+
+### With Argo Workflows
+
+The option covers the main container of the ingestion pods. Argo adds its own `init` and `wait` containers, which are configured in Argo itself. If you use `installArgoWorkflows: true`, also set:
+
+```yaml
+argoWorkflows:
+  executor:
+    securityContext:
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop: [ALL]
+  controller:
+    podSecurityContext:
+      seccompProfile:
+        type: RuntimeDefault
+  server:
+    podSecurityContext:
+      seccompProfile:
+        type: RuntimeDefault
+```
+
+If you run your own Argo Workflows, set the same `executor.securityContext` there.
 
 ## Grafana Dashboard
 

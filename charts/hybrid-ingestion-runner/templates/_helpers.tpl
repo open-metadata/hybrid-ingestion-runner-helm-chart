@@ -140,3 +140,89 @@ Helper functions for server URLs
 {{- $serverHost := default "" (get $config "serverHost") -}}
 {{- printf "%s://%s/api" $protocol $serverHost -}}
 {{- end }}
+
+{{/*
+Whether ingestion runs on Argo Workflows ("true") or on the simpleK8s executor (empty)
+*/}}
+{{- define "hybrid-ingestion-runner.useArgo" -}}
+{{- if or .Values.installArgoWorkflows (ne .Values.config.argoWorkflows.endpoint "") -}}
+true
+{{- end -}}
+{{- end }}
+
+{{/*
+Whether the custom ingestion config files are needed ("true" or empty).
+With Argo they also carry the restricted security contexts.
+*/}}
+{{- define "hybrid-ingestion-runner.customConfigEnabled" -}}
+{{- if or (((.Values.config).ingestionPods).customConfig).enabled (and (.Values.restrictedPodSecurity).enabled (include "hybrid-ingestion-runner.useArgo" .)) -}}
+true
+{{- end -}}
+{{- end }}
+
+{{/*
+Pod and container security contexts required by the "restricted" Pod Security Standard.
+restrictedPodSecurityContext takes the UID to run as.
+*/}}
+{{- define "hybrid-ingestion-runner.restrictedPodSecurityContext" -}}
+runAsNonRoot: true
+runAsUser: {{ int64 . }}
+seccompProfile:
+  type: RuntimeDefault
+{{- end }}
+
+{{- define "hybrid-ingestion-runner.restrictedContainerSecurityContext" -}}
+allowPrivilegeEscalation: false
+capabilities:
+  drop:
+    - ALL
+{{- end }}
+
+{{/*
+Security contexts of the runner. Explicit values win over the restricted defaults.
+*/}}
+{{- define "hybrid-ingestion-runner.podSecurityContext" -}}
+{{- if .Values.openshift.enabled -}}
+runAsNonRoot: true
+{{- else if (.Values.restrictedPodSecurity).enabled -}}
+{{- $restricted := include "hybrid-ingestion-runner.restrictedPodSecurityContext" 1000 | fromYaml -}}
+{{- toYaml (mergeOverwrite $restricted (deepCopy (.Values.podSecurityContext | default dict))) -}}
+{{- else -}}
+{{- toYaml .Values.podSecurityContext -}}
+{{- end -}}
+{{- end }}
+
+{{- define "hybrid-ingestion-runner.securityContext" -}}
+{{- if .Values.openshift.enabled -}}
+allowPrivilegeEscalation: false
+capabilities:
+  drop:
+    - ALL
+runAsNonRoot: true
+{{- else if (.Values.restrictedPodSecurity).enabled -}}
+{{- $restricted := include "hybrid-ingestion-runner.restrictedContainerSecurityContext" . | fromYaml -}}
+{{- toYaml (mergeOverwrite $restricted (deepCopy (.Values.securityContext | default dict))) -}}
+{{- else -}}
+{{- toYaml .Values.securityContext -}}
+{{- end -}}
+{{- end }}
+
+{{/*
+Security contexts of the ECR Registry Helper. Explicit values win over the restricted defaults.
+10001 is the non-root user of the default aws-kubectl image.
+*/}}
+{{- define "ecr-registry-helper.podSecurityContext" -}}
+{{- $context := dict -}}
+{{- if (.Values.restrictedPodSecurity).enabled -}}
+{{- $context = include "hybrid-ingestion-runner.restrictedPodSecurityContext" 10001 | fromYaml -}}
+{{- end -}}
+{{- toYaml (mergeOverwrite $context (deepCopy (.Values.ecrRegistryHelper.podSecurityContext | default dict))) -}}
+{{- end }}
+
+{{- define "ecr-registry-helper.securityContext" -}}
+{{- $context := dict -}}
+{{- if (.Values.restrictedPodSecurity).enabled -}}
+{{- $context = include "hybrid-ingestion-runner.restrictedContainerSecurityContext" . | fromYaml -}}
+{{- end -}}
+{{- toYaml (mergeOverwrite $context (deepCopy (.Values.ecrRegistryHelper.securityContext | default dict))) -}}
+{{- end }}

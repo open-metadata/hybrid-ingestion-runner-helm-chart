@@ -23,10 +23,18 @@ spec:
           {{- end }}
         spec:
           serviceAccountName: {{ include "ecr-registry-helper.serviceAccountName" . }}
+          {{- if ne (include "ecr-registry-helper.podSecurityContext" .) "{}" }}
+          securityContext:
+            {{- include "ecr-registry-helper.podSecurityContext" . | nindent 12 }}
+          {{- end }}
           containers:
             - name: ecr-registry-helper
               image: {{ .Values.ecrRegistryHelper.image.repository }}:{{ .Values.ecrRegistryHelper.image.tag }}
               imagePullPolicy: {{ .Values.ecrRegistryHelper.image.pullPolicy | default "IfNotPresent" }}
+              {{- if ne (include "ecr-registry-helper.securityContext" .) "{}" }}
+              securityContext:
+                {{- include "ecr-registry-helper.securityContext" . | nindent 16 }}
+              {{- end }}
               envFrom:
                 - configMapRef:
                     name: {{ include "hybrid-ingestion-runner.fullname" . }}-config
